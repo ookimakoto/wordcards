@@ -1,0 +1,19 @@
+{
+  "_about": "動作確認用のサンプル。用語の説明はすべてこのアプリのために書いたもので、教材の文章ではない。",
+  "title": "サンプル（ITの基本）",
+  "accent": "blue",
+  "words": [
+    { "part": 1, "chapter": 1, "chapterTitle": "ハードウェアの基本", "term": "CPU", "definition": "プログラムの命令を読み取り、計算や各装置への指示を行う中心の部品" },
+    { "part": 1, "chapter": 1, "chapterTitle": "ハードウェアの基本", "term": "メインメモリ", "definition": "動いているプログラムとデータを一時的に置いておく場所。電源を切ると中身は消える" },
+    { "part": 1, "chapter": 1, "chapterTitle": "ハードウェアの基本", "term": "ストレージ", "definition": "電源を切ってもデータが残る、長く保存するための装置。SSD やハードディスクなど" },
+    { "part": 1, "chapter": 1, "chapterTitle": "ハードウェアの基本", "term": "入力装置", "definition": "キーボードやマウスのように、人がコンピュータに情報を渡すための装置" },
+    { "part": 1, "chapter": 2, "chapterTitle": "ソフトウェアの基本", "term": "オペレーティングシステム", "definition": "機械の資源を管理して、ほかのソフトが動くための土台になるソフトウェア" },
+    { "part": 1, "chapter": 2, "chapterTitle": "ソフトウェアの基本", "term": "アプリケーション", "definition": "文書作成や表計算など、使う人の目的に合わせて作られたソフトウェア" },
+    { "part": 1, "chapter": 2, "chapterTitle": "ソフトウェアの基本", "term": "ファイル", "definition": "名前を付けてひとまとまりで保存したデータ" },
+    { "part": 1, "chapter": 2, "chapterTitle": "ソフトウェアの基本", "term": "フォルダ", "definition": "ファイルを分類してしまっておくための入れ物。中に別の入れ物も作れる" },
+    { "part": 2, "chapter": 1, "chapterTitle": "ネットワークの基本", "term": "IPアドレス", "definition": "ネットワークにつながった機器を見分けるための番号" },
+    { "part": 2, "chapter": 1, "chapterTitle": "ネットワークの基本", "term": "ルータ", "definition": "別々のネットワークの間で、データを行き先に向けて送り出す機器" },
+    { "part": 2, "chapter": 1, "chapterTitle": "ネットワークの基本", "term": "ブラウザ", "definition": "Web ページを取り寄せて画面に表示するためのソフトウェア" },
+    { "part": 2, "chapter": 1, "chapterTitle": "ネットワークの基本", "term": "パスワード", "definition": "本人であることを確かめるために、本人だけが知っている文字の並び" }
+  ]
+}

@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>単語カード</title>
+<meta name="description" content="自分の勉強用の単語カード">
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#10131a">
+<meta name="color-scheme" content="dark">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="単語カード">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="stylesheet" href="css/tokens.css">
+<link rel="stylesheet" href="css/app.css">
+<!-- 同期の部品（Supabase 公式の supabase-js 2.119.2、MIT）。main.js より先に読む -->
+<script src="vendor/supabase.js" defer></script>
+<script type="module" src="js/main.js"></script>
+</head>
+<body data-accent="blue">
+<a class="skip-link" href="#main">本文へ移る</a>
+<div class="app">
+  <div id="update-banner" class="update-banner" role="status" hidden>
+    <span>新しい版があります</span>
+    <button id="update-button" class="btn btn-primary btn-sm" type="button">更新する</button>
+  </div>
+  <header class="app-header">
+    <div id="book-tabs" class="book-tabs" role="tablist" aria-label="冊" hidden></div>
+    <div id="header-line" class="header-line" hidden>
+      <b id="book-title"></b>
+      <span class="header-right">
+        <span id="learned-count" aria-live="polite"></span>
+        <button id="sync-status" class="sync" type="button"></button>
+      </span>
+    </div>
+  </header>
+  <main id="main" tabindex="-1">
+    <section id="screen-card" class="screen"></section>
+    <section id="screen-quiz" class="screen" hidden></section>
+    <section id="screen-data" class="screen" hidden></section>
+  </main>
+</div>
+
+<div id="toast" class="toast" role="status" hidden>
+  <span id="toast-text"></span>
+  <button id="toast-action" class="btn btn-ghost btn-sm" type="button" hidden></button>
+</div>
+
+<nav class="bottom-nav" aria-label="画面の切り替え">
+  <div class="bottom-nav-inner">
+    <button class="nav-btn" type="button" data-tab="card">カード</button>
+    <button class="nav-btn" type="button" data-tab="quiz">クイズ</button>
+    <button class="nav-btn" type="button" data-tab="data">データ</button>
+  </div>
+</nav>
+
+<noscript><p class="noscript">このアプリを使うには JavaScript を有効にしてください。</p></noscript>
+</body>
+</html>
