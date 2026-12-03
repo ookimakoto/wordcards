@@ -2,7 +2,7 @@
 // ファイルを変えたら VERSION を上げる（上げると、開いている画面に「新しい版があります」が出る）。
 // 同じサイトのファイルだけを扱い、Supabase など外への通信には手を出さない。
 
-const VERSION = 'wc-0.3.0';
+const VERSION = 'wc-0.3.1';
 // フォント（fonts/*.woff）は版ごとに取り直さない：大きいので、使った分だけ別の入れ物（FONT_CACHE）に入れておく。
 // フォントを作り直したら FONT_CACHE の数字を上げる
 const FONT_CACHE = 'fonts-higure-1';
@@ -45,7 +45,9 @@ const FILES = [
 ];
 
 self.addEventListener('install', (event) => {
-  event.waitUntil(caches.open(VERSION).then((c) => c.addAll(FILES)));
+  // cache: 'reload'：ブラウザのキャッシュ（GitHub Pages は 10 分）を通さず、サーバーから取り直す。
+  // 通すと、公開の直後に開いた端末では、新しい版の中に古いファイルが入ることがある
+  event.waitUntil(caches.open(VERSION).then((c) => c.addAll(FILES.map((f) => new Request(f, { cache: 'reload' })))));
 });
 
 self.addEventListener('activate', (event) => {
