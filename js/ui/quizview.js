@@ -3,7 +3,7 @@
 
 import * as store from '../store.js';
 import { chapterLabel, defaultFilter, inScope } from '../deck.js';
-import { distinctTerms } from '../quiz.js';
+import { distinctTerms, maskTerm } from '../quiz.js';
 import { QUIZ_RULES } from '../types.js';
 import { h, isTypingTarget } from './dom.js';
 import { emptyView, goImport, noBooksView } from './common.js';
@@ -93,8 +93,10 @@ export function updateQuiz() {
   if (!answerWord) return;
   el.review.hidden = !qz.q.review;
   el.qChapter.textContent = chapterLabel(answerWord);
-  el.qText.textContent = answerWord.definition;
-  el.qText.classList.toggle('long', [...answerWord.definition].length > 120);
+  // 答える前は、意味の中の用語を ○○ で隠す。答えたら元の文を出す（用語が文の中でどう使われるか見られるように）
+  const qText = qz.answered ? answerWord.definition : maskTerm(answerWord.definition, answerWord.term);
+  el.qText.textContent = qText;
+  el.qText.classList.toggle('long', [...qText].length > 120);
 
   const sig = `${book.id}|${qz.q.wordKey}|${qz.q.choices.join(',')}`;
   if (sig !== shownSig) {

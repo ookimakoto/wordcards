@@ -84,6 +84,68 @@ export function pickDistractors(answer, all, n, rng) {
   return out;
 }
 
+/** クイズの問題文（意味）で、答えの用語の代わりに出す文字 */
+export const MASK = '○○';
+/** 用語の別名・略語が入る括弧（かぎ括弧「」『』は名前の一部なので分けない） */
+const PAREN = /\(([^)]*)\)|\[([^\]]*)\]|【([^】]*)】|〔([^〕]*)〕/g;
+const ALNUM = /[0-9a-z]/;
+
+/**
+ * 意味の文の中で隠す文字列（そろえた形、長い順）。
+ * 用語そのものと、括弧の外・括弧の中（「、」「,」で区切ったものも）。1 文字のものは隠さない
+ * 例：「DNS（Domain Name System）」→ dns(domain name system)・dns・domain name system
+ * @param {string} term
+ */
+export function termParts(term) {
+  const t = term.normalize('NFKC').toLowerCase().trim();
+  const parts = [t, t.replace(PAREN, ' ')];
+  for (const m of t.matchAll(PAREN)) {
+    const inner = m.slice(1).find((g) => g != null) ?? '';
+    parts.push(inner, ...inner.split(/[、,;]/));
+  }
+  return [...new Set(parts.map((s) => s.trim()))]
+    .filter((s) => [...s].length >= 2)
+    .sort((a, b) => b.length - a.length);
+}
+
+/**
+ * 意味の文から答えの用語を ○○ に置きかえる（クイズで、問題文を読むだけで答えが分からないように）。
+ * 全角・半角と大文字・小文字の違いは同じとみなす。表示は元の文字のまま。
+ * 英数字の用語は、すぐ前も英数字のときは隠さない（用語「AI」で「MAIL」を隠さない）。
+ * 後ろに続くときは隠す（「JIS」と「JISC」、「API」と「APIs」のように、関係のある語が多いため）
+ * @param {string} text  意味の文
+ * @param {string} term  答えの用語
+ */
+export function maskTerm(text, term) {
+  const parts = termParts(term);
+  if (!parts.length) return text;
+  // 1 文字ずつそろえて、そろえた文字が元の何文字目から来たかを覚えておく
+  const chars = [...text];
+  let flat = '';
+  /** @type {number[]} */
+  const from = [];
+  chars.forEach((c, i) => {
+    const n = c.normalize('NFKC').toLowerCase();
+    flat += n;
+    for (let k = 0; k < n.length; k++) from.push(i);
+  });
+  const hide = chars.map(() => false);
+  for (const p of parts) {
+    for (let at = flat.indexOf(p); at !== -1; at = flat.indexOf(p, at + 1)) {
+      const end = at + p.length;
+      if (ALNUM.test(p[0]) && ALNUM.test(flat[at - 1] ?? '')) continue;
+      for (let k = at; k < end; k++) hide[from[k]] = true;
+    }
+  }
+  // 隠す文字が続くところは、まとめて 1 つの ○○ にする
+  let out = '';
+  chars.forEach((c, i) => {
+    if (!hide[i]) out += c;
+    else if (!hide[i - 1]) out += MASK;
+  });
+  return out;
+}
+
 /**
  * 答えたあとの進捗。2 回続けて正解したら「覚えた」、不正解なら「まだ」に戻す（改善案 K06）
  * @param {Progress|undefined} prev
