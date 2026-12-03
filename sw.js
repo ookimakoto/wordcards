@@ -2,7 +2,7 @@
 // ファイルを変えたら VERSION を上げる（上げると、開いている画面に「新しい版があります」が出る）。
 // 同じサイトのファイルだけを扱い、Supabase など外への通信には手を出さない。
 
-const VERSION = 'wc-0.2.3';
+const VERSION = 'wc-0.2.4';
 const FILES = [
   './',
   'index.html',

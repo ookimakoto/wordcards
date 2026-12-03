@@ -96,6 +96,23 @@ export function rateLimitMessage(code, message) {
   return '回数が多すぎます。しばらく待ってから、もう一度ためしてください';
 }
 
+/** パスワードの最短の長さ（Supabase の初期設定は 6 文字。自分のデータを守るので長めにする） */
+export const PASSWORD_MIN = 10;
+
+/**
+ * 新しいパスワードを確かめる。問題があれば、その説明を返す（なければ null）
+ * Supabase（bcrypt）は 72 バイトより後ろを使わないので、それより長いものは止める
+ * @param {string} password @param {string} confirm  確認のためにもう一度入れたもの
+ * @returns {string|null}
+ */
+export function checkNewPassword(password, confirm) {
+  if ([...password].length < PASSWORD_MIN) return `パスワードは ${PASSWORD_MIN} 文字以上にしてください`;
+  if (new TextEncoder().encode(password).length > 72) return 'パスワードが長すぎます（72 バイトまで。英数字なら 72 文字、日本語なら 24 文字ほど）';
+  if (/^\s|\s$/.test(password)) return 'パスワードの最初と最後に空白は使えません';
+  if (password !== confirm) return '確認のパスワードが合っていません';
+  return null;
+}
+
 /**
  * supabase-js がログインを保存する場所の名前（初期設定：sb-<プロジェクトの ID>-auth-token）
  * @param {string} supabaseUrl

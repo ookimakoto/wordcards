@@ -3,7 +3,8 @@
 
 import * as store from '../store.js';
 import { analyze, decodeFile, diffWords } from '../importer.js';
-import { finishFirstSync, firstSyncPlan, loginWithPastedLink, sendLink, signOut, syncAvailable, syncNow, syncStatus } from '../sync.js';
+import { finishFirstSync, firstSyncPlan, loginWithPassword, loginWithPastedLink, sendLink, setPassword, signOut, syncAvailable, syncNow, syncStatus } from '../sync.js';
+import { PASSWORD_MIN, checkNewPassword } from '../authlink.js';
 import { ago, h } from './dom.js';
 import { askText, openDialog } from './dialog.js';
 import { showToast } from './toast.js';
@@ -45,16 +46,25 @@ const RESEND_WAIT_MS = 60_000;
 function syncPanel() {
   el.syncUnavailable = h('p', { class: 'note', text: '同期の部品を読み込めませんでした。この端末だけに保存しています。' });
 
-  // ログイン前：メールアドレス
+  // ログイン前：メールアドレスとパスワード（パスワードがなければ、メールのリンク）
+  // autocomplete の username / current-password は、iPhone のキーチェーンや Chrome がパスワードを入れてくれるための印
   el.email = h('input', {
-    class: 'input', id: 'sync-email', type: 'email', autocomplete: 'email', inputmode: 'email',
+    class: 'input', id: 'sync-email', type: 'email', autocomplete: 'username', inputmode: 'email',
     required: true, maxlength: '254', placeholder: 'you@example.com',
   });
-  el.sendBtn = h('button', { type: 'submit', class: 'btn btn-primary' }, 'ログインのリンクを送る');
-  el.stepEmail = h('form', { class: 'stack', novalidate: true, onsubmit: (/** @type {Event} */ e) => { e.preventDefault(); onSendLink(); } },
-    h('p', { text: 'ログインすると、スマホとパソコンで単語と進捗がそろいます。パスワードは要りません。メールに届くリンクを押すだけです。' }),
+  el.password = h('input', {
+    class: 'input', id: 'sync-password', type: 'password', autocomplete: 'current-password', maxlength: '72',
+  });
+  el.passwordBtn = h('button', { type: 'submit', class: 'btn btn-primary' }, 'ログイン');
+  el.sendBtn = h('button', { type: 'button', class: 'btn', onclick: () => onSendLink() }, 'ログインのリンクを送る');
+  el.stepEmail = h('form', { class: 'stack', novalidate: true, onsubmit: (/** @type {Event} */ e) => { e.preventDefault(); onPasswordLogin(); } },
+    h('p', { text: 'ログインすると、スマホとパソコンで単語と進捗がそろいます。' }),
     h('div', { class: 'field' }, h('label', { for: 'sync-email' }, 'メールアドレス'), el.email),
+    h('div', { class: 'field' }, h('label', { for: 'sync-password' }, 'パスワード'), el.password),
+    el.passwordBtn,
     h('p', { class: 'note', text: 'Supabase に登録したメールアドレスだけログインできます。' }),
+    h('p', { class: 'summary', text: 'パスワードをまだ決めていない・忘れたとき' }),
+    h('p', { class: 'note', text: 'メールに届くリンクでログインできます（Supabase 標準のメールは 1 時間に 2 通まで）。ログインしたら、この欄の「パスワードを決める・変える」で決めてください。' }),
     el.sendBtn);
 
   // ログイン前：メールのリンクを押すのを待つ
@@ -106,8 +116,31 @@ function syncPanel() {
   el.syncError = h('div', { class: 'box box-error' });
   el.syncNowBtn = h('button', { type: 'button', class: 'btn', onclick: onSyncNow }, 'いま同期する');
   el.signOutBtn = h('button', { type: 'button', class: 'btn btn-ghost', onclick: onSignOut }, 'ログアウト');
+  // ログイン中：パスワードを決める・変える。
+  // 見えないメールアドレスの欄は、パスワードを覚える仕組み（キーチェーン・Chrome）に「どのアカウントのパスワードか」を伝えるため
+  el.pwUser = h('input', { type: 'email', autocomplete: 'username', hidden: true, readonly: true, tabindex: '-1' });
+  el.newPw = h('input', {
+    class: 'input', id: 'sync-new-password', type: 'password', autocomplete: 'new-password', minlength: String(PASSWORD_MIN), maxlength: '72',
+  });
+  el.newPw2 = h('input', {
+    class: 'input', id: 'sync-new-password2', type: 'password', autocomplete: 'new-password', minlength: String(PASSWORD_MIN), maxlength: '72',
+  });
+  el.pwError = h('div', { class: 'box box-error', role: 'alert', hidden: true });
+  el.setPwBtn = h('button', { type: 'submit', class: 'btn' }, 'パスワードを保存');
+  el.pwDetails = h('details', { class: 'more' },
+    h('summary', {}, 'パスワードを決める・変える'),
+    h('form', { class: 'stack', novalidate: true, onsubmit: (/** @type {Event} */ e) => { e.preventDefault(); onSetPassword(); } },
+      h('p', { class: 'note', text: `決めておくと、ほかの端末ではメールを待たずに、メールアドレスとパスワードでログインできます。${PASSWORD_MIN} 文字以上。iPhone や Chrome が作る強いパスワードか、長めの合言葉がおすすめです。` }),
+      el.pwUser,
+      h('div', { class: 'field' }, h('label', { for: 'sync-new-password' }, '新しいパスワード'), el.newPw),
+      h('div', { class: 'field' }, h('label', { for: 'sync-new-password2' }, 'もう一度（確認）'), el.newPw2),
+      el.pwError,
+      h('p', { class: 'note', text: '保存すると、ほかの端末のログインが外れることがあります。そのときは、その端末でメールアドレスとパスワードでログインし直してください（単語と進捗は消えません）。' }),
+      el.setPwBtn));
+
   el.stepIn = h('div', { class: 'stack' }, el.account, el.syncLine, el.syncError, h('div', { class: 'row' }, el.syncNowBtn, el.signOutBtn),
-    h('p', { class: 'note', text: '変更は数秒後に自動で送ります。アプリを開いたときと、画面に戻ってきたときにも同期します。' }));
+    h('p', { class: 'note', text: '変更は数秒後に自動で送ります。アプリを開いたときと、画面に戻ってきたときにも同期します。' }),
+    el.pwDetails);
 
   return h('section', { class: 'panel', id: 'sync-panel', 'aria-labelledby': 'sync-h' },
     h('h2', { id: 'sync-h' }, '同期'), el.syncUnavailable, el.authError, el.stepEmail, el.stepLink, el.stepPlan, el.stepIn);
@@ -134,7 +167,7 @@ function updateSync() {
   el.authError.hidden = signedIn || !authError;
   el.authError.textContent = authError ?? '';
 
-  for (const b of [el.sendBtn, el.pasteBtn, el.mergeBtn, el.serverBtn, el.syncNowBtn, el.signOutBtn]) {
+  for (const b of [el.passwordBtn, el.sendBtn, el.pasteBtn, el.mergeBtn, el.serverBtn, el.syncNowBtn, el.signOutBtn, el.setPwBtn]) {
     /** @type {HTMLButtonElement} */ (b).disabled = auth.busy;
     b.setAttribute('aria-busy', String(auth.busy));
   }
@@ -163,6 +196,7 @@ function updateSync() {
 
   if (signedIn) {
     el.account.textContent = s.email ? `ログイン中：${s.email}` : 'ログイン中';
+    /** @type {HTMLInputElement} */ (el.pwUser).value = s.email ?? '';
     el.syncLine.textContent = statusLine(s);
     el.syncError.hidden = !s.message;
     el.syncError.textContent = s.message ?? '';
@@ -204,6 +238,63 @@ async function onSendLink(again = false) {
     requestAnimationFrame(() => el.linkNote.scrollIntoView({ block: 'nearest' }));
   } catch (e) {
     auth.error = e instanceof Error ? e.message : '送れませんでした';
+  } finally {
+    auth.busy = false; updateSync();
+  }
+}
+
+/** メールアドレスとパスワードでログインする */
+async function onPasswordLogin() {
+  const emailInput = /** @type {HTMLInputElement} */ (el.email);
+  const pw = /** @type {HTMLInputElement} */ (el.password);
+  const email = emailInput.value.trim();
+  if (!emailInput.checkValidity()) {
+    auth.error = email ? 'メールアドレスの形が正しくありません' : 'メールアドレスを入れてください';
+    updateSync(); emailInput.focus();
+    return;
+  }
+  if (!pw.value) {
+    auth.error = 'パスワードを入れてください（まだ決めていなければ、下の「ログインのリンクを送る」でログインしてください）';
+    updateSync(); pw.focus();
+    return;
+  }
+  auth.busy = true; auth.error = null; updateSync();
+  try {
+    await loginWithPassword(email, pw.value);
+    pw.value = '';
+    showToast('ログインしました');
+    requestAnimationFrame(() => document.getElementById('sync-h')?.scrollIntoView({ block: 'nearest' }));
+  } catch (e) {
+    auth.error = e instanceof Error ? e.message : 'ログインできませんでした';
+    requestAnimationFrame(() => pw.focus());
+  } finally {
+    auth.busy = false; updateSync();
+  }
+}
+
+/** ログイン中に、パスワードを決める・変える */
+async function onSetPassword() {
+  const a = /** @type {HTMLInputElement} */ (el.newPw);
+  const b = /** @type {HTMLInputElement} */ (el.newPw2);
+  const showError = (/** @type {string|null} */ msg) => {
+    el.pwError.hidden = !msg;
+    el.pwError.textContent = msg ?? '';
+  };
+  const problem = checkNewPassword(a.value, b.value);
+  if (problem) {
+    showError(problem);
+    (problem.startsWith('確認') ? b : a).focus();
+    return;
+  }
+  showError(null);
+  auth.busy = true; updateSync();
+  try {
+    await setPassword(a.value);
+    a.value = ''; b.value = '';
+    /** @type {HTMLDetailsElement} */ (el.pwDetails).open = false;
+    showToast('パスワードを保存しました。ほかの端末では、メールアドレスとパスワードでログインできます');
+  } catch (e) {
+    showError(e instanceof Error ? e.message : 'パスワードを保存できませんでした');
   } finally {
     auth.busy = false; updateSync();
   }
@@ -271,13 +362,14 @@ async function onSignOut() {
   const r = await openDialog({
     title: 'ログアウトしますか？',
     body: 'この端末の単語と進捗は残ります。ログアウトしている間の変更は、また同じアドレスでログインしたときに送ります。'
-      + 'ログインし直すにはメールが要ります（Supabase 標準のメールは 1 時間に 2 通まで）。',
+      + 'ログインし直すには、パスワードか、メールのリンク（Supabase 標準のメールは 1 時間に 2 通まで）が要ります。',
     actions: [
       { label: 'やめる', value: 'cancel', autofocus: true },
       { label: 'ログアウト', value: 'out', variant: 'primary' },
     ],
   });
   if (r !== 'out') return;
+  /** @type {HTMLDetailsElement} */ (el.pwDetails).open = false;
   auth.busy = true; updateSync();
   try {
     await signOut();

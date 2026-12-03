@@ -169,6 +169,29 @@ export async function sendLink(email) {
 }
 
 /**
+ * メールアドレスとパスワードでログインする（メールを使わないので、メールの回数の上限に関係しない）
+ * @param {string} email
+ * @param {string} password
+ */
+export async function loginWithPassword(email, password) {
+  if (!st.client) throw new Error('同期の準備ができていません');
+  const { error } = await st.client.auth.signInWithPassword({ email, password });
+  if (error) throw new Error(authMessage(error));
+  st.authError = null;
+}
+
+/**
+ * ログイン中に、パスワードを決める・変える。
+ * Supabase は、パスワードを変えると、ほかの端末のログインを外すことがある（その端末ではパスワードでログインし直す）
+ * @param {string} password
+ */
+export async function setPassword(password) {
+  if (!st.client || !st.user || st.waitingAuth) throw new Error('ログインを確かめられていません。つながってから、もう一度ためしてください');
+  const { error } = await st.client.auth.updateUser({ password });
+  if (error) throw new Error(passwordMessage(error));
+}
+
+/**
  * 貼り付けられたログインのリンクでログインする（リンクを押してもこのアプリが開かない端末のため）
  * @param {string} text
  */
@@ -630,6 +653,25 @@ function fail(e) {
 }
 
 /**
+ * パスワードを決めるときのエラーを、何をすればいいか分かる文にする
+ * @param {{ message?: string, code?: string, status?: number }} error
+ */
+function passwordMessage(error) {
+  const code = String(error.code ?? '');
+  const msg = String(error.message ?? '');
+  if (code === 'same_password') return '今と同じパスワードです。別のものにしてください';
+  if (code === 'weak_password') return 'パスワードが弱すぎます。もっと長くするか、文字の種類（大文字・数字・記号など）を増やしてください';
+  if (code.startsWith('reauthentication')) {
+    return 'Supabase の設定で、パスワードを変える前の再確認が必要になっています。管理画面の Authentication → Sign In / Providers → Email の「Secure password change」をオフにしてから、もう一度ためしてください';
+  }
+  if (Number(error.status) === 401 || code === 'session_not_found' || code === 'bad_jwt') {
+    return 'ログインを確かめられませんでした。少し待ってから、もう一度ためしてください';
+  }
+  if (!navigator.onLine) return 'オフラインです。つながってから、もう一度ためしてください';
+  return `パスワードを保存できませんでした（${msg || code || error.status}）`;
+}
+
+/**
  * ログインのエラーを、何をすればいいか分かる文にする
  * @param {{ message?: string, code?: string, status?: number }} error
  */
@@ -651,6 +693,9 @@ function authMessage(error) {
     return 'メールアドレスの形が正しくありません';
   }
   if (code === 'incomplete') return 'ログインのリンクの値が足りませんでした。もう一度リンクを送ってください';
+  if (code === 'invalid_credentials' || /invalid login credentials/i.test(msg)) {
+    return 'メールアドレスかパスワードが違います。パスワードをまだ決めていない・忘れたときは、メールのリンクでログインしてください';
+  }
   if (!navigator.onLine) return 'オフラインです。つながってから、もう一度ためしてください';
   if (status === 0 || /fetch/i.test(msg)) return 'サーバーにつながりません。Supabase のプロジェクトが休止していないか確かめてください';
   return `うまくいきませんでした（${msg || code || status}）`;
