@@ -6,7 +6,9 @@ export const SCHEMA_VERSION = 1;
 export const KEY_PREFIX = 'wc:v1:';
 
 /** @typedef {'learned' | 'not_yet'} Status */
-/** @typedef {'card' | 'quiz' | 'data'} Tab */
+/** @typedef {'card' | 'quiz' | 'list' | 'progress' | 'data'} Tab */
+/** 下タブの並び（index.html の .nav-btn と同じ順） */
+export const TABS = /** @type {const} */ (['card', 'quiz', 'list', 'progress', 'data']);
 /** @typedef {'all' | 'not_yet' | 'learned'} StatusFilter */
 /** @typedef {'books' | 'words' | 'progress' | 'quiz_stats'} TableName */
 

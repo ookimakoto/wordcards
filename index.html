@@ -6,7 +6,7 @@
 <title>単語カード</title>
 <meta name="description" content="自分の勉強用の単語カード">
 <meta name="robots" content="noindex, nofollow">
-<meta name="theme-color" content="#10131a">
+<meta name="theme-color" content="#1D1736">
 <meta name="color-scheme" content="dark">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -14,6 +14,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="stylesheet" href="css/fonts.css">
 <link rel="stylesheet" href="css/tokens.css">
 <link rel="stylesheet" href="css/app.css">
 <!-- 同期の部品（Supabase 公式の supabase-js 2.119.2、MIT）。main.js より先に読む -->
@@ -40,6 +41,8 @@
   <main id="main" tabindex="-1">
     <section id="screen-card" class="screen"></section>
     <section id="screen-quiz" class="screen" hidden></section>
+    <section id="screen-list" class="screen" hidden></section>
+    <section id="screen-progress" class="screen" hidden></section>
     <section id="screen-data" class="screen" hidden></section>
   </main>
 </div>
@@ -53,6 +56,8 @@
   <div class="bottom-nav-inner">
     <button class="nav-btn" type="button" data-tab="card">カード</button>
     <button class="nav-btn" type="button" data-tab="quiz">クイズ</button>
+    <button class="nav-btn" type="button" data-tab="list">一覧</button>
+    <button class="nav-btn" type="button" data-tab="progress">進捗</button>
     <button class="nav-btn" type="button" data-tab="data">データ</button>
   </div>
 </nav>

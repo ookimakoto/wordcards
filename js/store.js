@@ -5,7 +5,7 @@
 import * as S from './storage.js';
 import { buildDeck, defaultFilter, statusOf } from './deck.js';
 import { applyAnswer, pickQuestion } from './quiz.js';
-import { diffWords } from './importer.js';
+import { diffWords, LIMITS } from './importer.js';
 import { SCHEMA_VERSION } from './types.js';
 import {
   bookIdOf, mergeRecord, mergeWords, progressFromRemote, quizFromRemote, sameProgress, sameQuiz,
@@ -64,9 +64,24 @@ function emit(reason) { for (const fn of listeners) fn(reason); }
 
 const nowIso = () => new Date().toISOString();
 
+/** 冊の名前の長さの上限（サーバーの books.title と同じ。文字の数で数える） */
+export const TITLE_MAX = 100;
+/**
+ * 冊の名前を 100 字までにする。絵文字などを途中で切らないように、文字（コードポイント）で数える
+ * @param {string} title
+ */
+export function clampTitle(title) {
+  return [...String(title ?? '').trim()].slice(0, TITLE_MAX).join('').trim();
+}
+
 // ---------------------------------------------------------------- 読み込み
 
-export function load() {
+/**
+ * 保存データを読む。
+ * keepView：ほかのタブが保存を変えたときに使う。表示の状態（開いている画面・位置・絞り込み）はこのタブのものを残す
+ * @param {{ keepView?: boolean }} [opts]
+ */
+export function load(opts = {}) {
   S.migrate();
   /** @type {Book[]} */
   const books = S.read(S.KEYS.books, []);
@@ -77,7 +92,16 @@ export function load() {
     state.progress[b.id] = S.read(S.KEYS.progress(b.id), {});
     state.quiz[b.id] = S.read(S.KEYS.quiz(b.id), {});
   }
-  state.view = { ...state.view, ...S.read(S.KEYS.view, {}) };
+  if (opts.keepView) {
+    // 消えた冊の表示状態は捨て、語が消えた冊の山札は作り直す（ない語のカードが残らないように）
+    for (const [id, v] of Object.entries(state.view.perBook ?? {})) {
+      if (!state.books.some((b) => b.id === id)) { delete state.view.perBook[id]; continue; }
+      const keys = new Set(state.words[id].map((w) => w.wordKey));
+      if (v.deck?.some((k) => !keys.has(k))) { v.deck = null; v.index = 0; }
+    }
+  } else {
+    state.view = { ...state.view, ...S.read(S.KEYS.view, {}) };
+  }
   state.view.perBook ??= {};
   const sync = S.read(S.KEYS.sync, null);
   state.sync = sync ?? { ...state.sync, deviceId: crypto.randomUUID() };
@@ -87,7 +111,10 @@ export function load() {
     state.view.currentBookId = state.books[0]?.id ?? null;
   }
   state.ui.undo = null;
-  state.ui.quiz = null;
+  // ほかのタブの変更で読み直したときは、出している問題も残す（その冊と選択肢の語がまだあれば）
+  const qz = state.ui.quiz;
+  const keepQuiz = opts.keepView && qz && qz.q.choices.every((k) => state.words[qz.bookId]?.some((w) => w.wordKey === k));
+  if (!keepQuiz) state.ui.quiz = null;
   emit('load');
 }
 
@@ -126,11 +153,25 @@ export function bookView(bookId) {
     state.view.perBook[bookId] = v;
   }
   if (!v.deck) {
+    v.filter = validFilter(wordsOf(bookId), v.filter);
     v.deck = buildDeck(wordsOf(bookId), progressOf(bookId), v.filter, v.shuffled);
     v.index = 0;
     saveView();
   }
   return v;
+}
+
+/**
+ * 取り込み直しや同期で語が変わり、選んでいた部・章がなくなっていたら、その絞り込みを外す
+ * （外さないと、部の欄が空白のまま「この条件に合う単語はありません」になる）
+ * @param {Word[]} words
+ * @param {BookView['filter']} f
+ */
+function validFilter(words, f) {
+  let { part, chapter } = f;
+  if (part != null && !words.some((w) => w.part === part)) { part = null; chapter = null; }
+  if (chapter != null && !words.some((w) => w.part === part && w.chapter === chapter)) chapter = null;
+  return part === f.part && chapter === f.chapter ? f : { ...f, part, chapter };
 }
 
 // ---------------------------------------------------------------- 保存
@@ -190,19 +231,24 @@ export function switchBook(bookId) {
 // ---------------------------------------------------------------- カード（F01・F02）
 
 /**
- * 今のカードを覚えた／まだにして次へ
+ * カードを覚えた／まだにして次へ。
+ * target を渡すと、その冊のその語に付ける（仕分けのアニメーション中に冊や絞り込みが変わっても、見ていた語に付けるため）。
+ * 渡さなければ、今の冊の今のカード
  * @param {import('./types.js').Status} status
+ * @param {{ bookId: string, wordKey: string }|null} [target]
  */
-export function mark(status) {
-  const book = currentBook();
+export function mark(status, target = null) {
+  const book = target ? state.books.find((b) => b.id === target.bookId) ?? null : currentBook();
   if (!book) return null;
   const v = bookView(book.id);
-  const key = v.deck?.[v.index];
-  if (!key) return null;
+  const key = target ? target.wordKey : v.deck?.[v.index];
+  if (!key || !wordOf(book.id, key)) return null;
+  // 山札のその位置にまだその語があるときだけ次へ進む（絞り込みを変えて山札が作り直されていたら、位置は動かさない）
+  const here = v.deck?.[v.index] === key;
   const before = progressOf(book.id)[key];
   state.ui.undo = { bookId: book.id, wordKey: key, before: before ? { ...before } : undefined, indexBefore: v.index };
   setProgress(book.id, key, status === 'not_yet' ? { status, quizStreak: 0 } : { status });
-  v.index++;
+  if (here) v.index++;
   saveProgress(book.id); saveView(); saveOutbox();
   emit('progress');
   return wordOf(book.id, key);
@@ -295,6 +341,61 @@ export function unshuffleDeck() {
   emit('deck');
 }
 
+// ---------------------------------------------------------------- 一覧（S03）・進捗（S04）
+
+/**
+ * 一覧から、語を覚えた／まだにする。カードの位置（山札）は動かさない
+ * @param {string} bookId
+ * @param {string} key
+ * @param {import('./types.js').Status} status
+ */
+export function setStatus(bookId, key, status) {
+  if (!wordOf(bookId, key)) return;
+  setProgress(bookId, key, status === 'not_yet' ? { status, quizStreak: 0 } : { status });
+  // カードの「取り消す」が、この変更を上書きして戻さないように
+  state.ui.undo = null;
+  saveProgress(bookId); saveOutbox();
+  emit('progress');
+}
+
+/**
+ * 「まだ」の語だけをカードで復習する（進捗の画面から）。部を渡すとその部だけ。カードの画面へ移る
+ * @param {number|null} [part]
+ */
+export function reviewNotYet(part = null) {
+  const book = currentBook();
+  if (!book) return;
+  const v = bookView(book.id);
+  v.filter = { part, chapter: null, status: 'not_yet' };
+  v.deck = buildDeck(wordsOf(book.id), progressOf(book.id), v.filter, v.shuffled);
+  v.index = 0;
+  state.ui.undo = null;
+  state.ui.quiz = null; // クイズの出題範囲も変わる
+  state.view.tab = 'card';
+  saveView();
+  emit('deck');
+}
+
+/**
+ * 冊の進捗を全部「まだ」に戻す（呼ぶ前に必ず確認ダイアログを出す）。クイズの成績は残す。
+ * 同期しているときは、進捗の行を「消した」として送るので、ほかの端末でも戻る
+ * @param {string} bookId
+ */
+export function resetProgress(bookId) {
+  if (!state.books.some((b) => b.id === bookId)) return 0;
+  const keys = Object.keys(progressOf(bookId));
+  state.progress[bookId] = {};
+  enqueueMany(keys.map((k) => /** @type {[TableName, string, 'delete']} */ (['progress', `${bookId}|${k}`, 'delete'])));
+  // 状態で絞った山札は作り直す（「覚えた」だけの山札に、もう「まだ」の語が残らないように）
+  const v = state.view.perBook[bookId];
+  if (v) { v.deck = null; v.index = 0; }
+  if (state.ui.undo?.bookId === bookId) state.ui.undo = null;
+  if (state.ui.quiz?.bookId === bookId) state.ui.quiz = null;
+  saveProgress(bookId); saveView(); saveOutbox();
+  emit('progress');
+  return keys.length;
+}
+
 // ---------------------------------------------------------------- クイズ（F03）
 
 /** 今の冊の問題（なければ作る）。作れなければ null */
@@ -351,20 +452,19 @@ function nextAccent() {
 export function commitImport(target, rows) {
   /** @type {Book} */
   let book;
+  const isNew = !target.bookId;
   if (target.bookId) {
     const found = state.books.find((b) => b.id === target.bookId);
-    if (!found) throw new Error('冊が見つかりません');
+    if (!found) throw new Error('取り込み先の冊が見つかりません。「戻る」で取り込み先を選び直してください');
     book = found;
   } else {
     book = {
       id: crypto.randomUUID(),
-      title: (target.title ?? '').trim() || '名前のない冊',
+      title: clampTitle(target.title ?? '') || '名前のない冊',
       accent: nextAccent(),
       sortOrder: state.books.length ? Math.max(...state.books.map((b) => b.sortOrder)) + 1 : 0,
       updatedAt: null, deletedAt: null,
     };
-    state.books.push(book);
-    enqueue('books', book.id);
   }
   const existing = wordsOf(book.id);
   const diff = diffWords(existing, rows);
@@ -377,11 +477,20 @@ export function commitImport(target, rows) {
   }));
   for (const w of words) {
     const o = oldByKey.get(w.wordKey);
+    if (o && o.term === w.term && o.definition === w.definition && o.part === w.part &&
+        o.chapter === w.chapter && o.chapterTitle === w.chapterTitle && o.sortOrder === w.sortOrder) w.updatedAt = o.updatedAt;
+  }
+  // いちばん大きい語を先に保存する。容量がいっぱいで保存できなければ、冊も進捗も送信待ちも変えずにやめる
+  if (!S.write(S.KEYS.words(book.id), words)) throw new Error('保存できませんでした（容量がいっぱいかもしれません）');
+  if (isNew) {
+    state.books.push(book);
+    enqueue('books', book.id);
+  }
+  for (const w of words) {
+    const o = oldByKey.get(w.wordKey);
     if (!o || o.term !== w.term || o.definition !== w.definition || o.part !== w.part ||
         o.chapter !== w.chapter || o.chapterTitle !== w.chapterTitle || o.sortOrder !== w.sortOrder) {
       enqueue('words', `${book.id}|${w.wordKey}`);
-    } else {
-      w.updatedAt = o.updatedAt;
     }
   }
   const progress = (state.progress[book.id] ??= {});
@@ -399,7 +508,6 @@ export function commitImport(target, rows) {
   if (state.ui.undo?.bookId === book.id) state.ui.undo = null;
   state.view.currentBookId = book.id;
 
-  if (!S.write(S.KEYS.words(book.id), words)) throw new Error('保存できませんでした（容量がいっぱいかもしれません）');
   saveProgress(book.id); saveBooks(); saveView(); saveOutbox();
   S.requestPersist();
   emit('words');
@@ -425,7 +533,7 @@ export function renameBook(bookId, title) {
   const b = state.books.find((x) => x.id === bookId);
   const t = title.trim();
   if (!b || !t) return;
-  b.title = t.slice(0, 100);
+  b.title = clampTitle(t);
   b.updatedAt = null;
   enqueue('books', b.id);
   saveBooks(); saveOutbox();
@@ -494,13 +602,40 @@ export function checkBackup(data) {
   if (data.schemaVersion > SCHEMA_VERSION) throw new Error('新しい版のアプリで作ったバックアップです。アプリを更新してください');
   let words = 0;
   for (const b of data.books) {
-    if (typeof b.id !== 'string' || typeof b.title !== 'string') throw new Error('冊の形が正しくありません');
+    if (!b || typeof b.id !== 'string' || typeof b.title !== 'string') throw new Error('冊の形が正しくありません');
     const ws = data.words[b.id];
     if (!Array.isArray(ws)) throw new Error(`「${b.title}」の語がありません`);
+    // 1 語ずつ形を確かめる。形がおかしい語が入ると、画面が開けなくなったり同期で送れなくなったりする
+    const keys = new Set();
+    ws.forEach((w, i) => {
+      const bad = () => new Error(`「${b.title}」の ${i + 1} 語目の形が正しくありません`);
+      if (!w || typeof w !== 'object') throw bad();
+      if (!textIn(w.wordKey, LIMITS.wordKey) || !textIn(w.term, LIMITS.term) || !textIn(w.definition, LIMITS.definition)) throw bad();
+      if (!posIntOrNull(w.part) || !posIntOrNull(w.chapter) || (w.chapter != null && w.part == null)) throw bad();
+      if (w.chapterTitle != null && (typeof w.chapterTitle !== 'string' || [...w.chapterTitle].length > LIMITS.chapterTitle)) throw bad();
+      if (keys.has(w.wordKey)) throw new Error(`「${b.title}」の ${i + 1} 語目の ID（${w.wordKey}）が重なっています`);
+      keys.add(w.wordKey);
+    });
+    for (const p of Object.values(data.progress?.[b.id] ?? {})) {
+      if (!p || (p.status !== 'learned' && p.status !== 'not_yet') || !(Number.isInteger(p.quizStreak ?? 0) && (p.quizStreak ?? 0) >= 0)) {
+        throw new Error(`「${b.title}」の進捗の形が正しくありません`);
+      }
+    }
+    for (const [d, q] of Object.entries(data.quiz?.[b.id] ?? {})) {
+      if (!UUID.test(d) || !q || !Number.isInteger(q.asked) || !Number.isInteger(q.correct) || q.correct < 0 || q.correct > q.asked) {
+        throw new Error(`「${b.title}」のクイズの成績の形が正しくありません`);
+      }
+    }
     words += ws.length;
   }
   return { books: data.books.length, words };
 }
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** 空でない文字列で、max 文字まで @param {unknown} v @param {number} max */
+function textIn(v, max) { return typeof v === 'string' && v.trim() !== '' && [...v].length <= max; }
+/** null（なし）か 1 以上の整数 @param {unknown} v */
+function posIntOrNull(v) { return v == null || (Number.isInteger(v) && /** @type {number} */ (v) > 0); }
 
 /**
  * この端末のデータを、バックアップの中身で置き換える（呼ぶ前に確認ダイアログを出す）。
@@ -520,17 +655,26 @@ export function importBackup(data) {
   const queue = [...oldIds].map((id) => /** @type {[TableName, string, 'delete']} */ (['books', id, 'delete']));
   /** @type {Book[]} */
   const books = data.books.map((/** @type {any} */ b, /** @type {number} */ i) => ({
-    id: crypto.randomUUID(), title: String(b.title).trim().slice(0, 100) || '名前のない冊',
+    id: crypto.randomUUID(), title: clampTitle(b.title) || '名前のない冊',
     accent: ACCENTS.includes(b.accent) ? b.accent : ACCENTS[i % 2],
     sortOrder: i, updatedAt: null, deletedAt: null,
   }));
   S.write(S.KEYS.books, books);
   data.books.forEach((/** @type {any} */ src, /** @type {number} */ i) => {
     const id = books[i].id;
-    const words = (data.words[src.id] ?? []).map((/** @type {any} */ w) => ({ ...w, bookId: id, updatedAt: null, deletedAt: null }));
+    /** @type {Word[]} */
+    const words = (data.words[src.id] ?? []).map((/** @type {any} */ w, /** @type {number} */ j) => ({
+      bookId: id, wordKey: w.wordKey, part: w.part ?? null, chapter: w.chapter ?? null, chapterTitle: w.chapterTitle ?? '',
+      term: w.term, definition: w.definition, sortOrder: Number.isInteger(w.sortOrder) ? w.sortOrder : j,
+      updatedAt: null, deletedAt: null,
+    }));
     /** @type {Record<string, Progress>} */
     const progress = {};
-    for (const [k, p] of Object.entries(data.progress?.[src.id] ?? {})) progress[k] = { ...p, updatedAt: null, deletedAt: null };
+    const keys = new Set(words.map((w) => w.wordKey));
+    for (const [k, p] of Object.entries(data.progress?.[src.id] ?? {})) {
+      if (!keys.has(k)) continue; // 語のない進捗は入れない
+      progress[k] = { status: p.status, quizStreak: p.quizStreak ?? 0, updatedAt: null, deletedAt: null };
+    }
     /** @type {Record<string, QuizStats>} */
     const quiz = {};
     for (const [d, q] of Object.entries(data.quiz?.[src.id] ?? {})) quiz[d] = { ...q, updatedAt: null, deletedAt: null };

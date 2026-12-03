@@ -1,35 +1,41 @@
-/* デザイントークン（replica/design/2026-12-02_tokens.json から作った CSS 変数）。値を変えるときは JSON を直してから、ここも合わせる。 */
+/* デザイントークン（replica/design/2026-12-02_tokens.json から作った CSS 変数）。値を変えるときは JSON を直してから、ここも合わせる。
+   2026-12-03 「暗いポップ」に変えた */
 
 :root {
   color-scheme: dark;
 
   /* 色（役割） */
-  --color-bg: #10131a;
-  --color-surface: #191e29;
-  --color-surface-2: #232a38;
-  --color-border: #2c3446;
-  --color-border-input: #66728c;
-  --color-text: #eef1f6;
-  --color-text-muted: #a3adbf;
-  --color-on-accent: #ffffff;
-  --color-danger: #ff7a7a;
-  --color-danger-strong: #c42e3a;
-  --color-danger-soft: #3a1d24;
-  --color-success: #46d98c;
-  --color-success-soft: #15332a;
-  --color-warning: #ffb35c;
-  --color-warning-soft: #3a2a16;
-  --color-swipe-learned: #46d98c;
-  --color-swipe-notyet: #ffb35c;
-  --color-scrim: rgba(5, 7, 12, .72);
+  --color-bg: #1D1736;
+  --color-bg-dot: #2C2452;        /* 背景の点の模様 */
+  --color-surface: #2A2250;
+  --color-surface-2: #372D66;
+  --color-border: #4A3F84;
+  --color-border-input: #8E82C4;
+  --color-text: #FFF7FC;
+  --color-text-muted: #CDC2EC;
+  --color-on-accent: #1D1736;     /* 明るい色のボタンの上の文字（暗い色） */
+  --color-danger: #FF6E9C;
+  --color-danger-strong: #FF5C8F;
+  --color-danger-soft: #4A2250;
+  --color-success: #6FF0B4;
+  --color-success-soft: #1F4A4A;
+  --color-success-line: #2E7A6A;
+  --color-warning: #FFC94A;
+  --color-warning-soft: #4A3A2A;
+  --color-warning-line: #8A6A2A;
+  --color-swipe-learned: #6FF0B4;
+  --color-swipe-notyet: #FFC94A;
+  --color-pop: #FF7FD0;           /* 進捗バーの色の流れの先 */
+  --color-shadow-pop: #14102A;    /* ずらした影の色 */
+  --color-scrim: rgba(13, 9, 30, .74);
 
   /* 冊ごとに変わるアクセント（初期値 = blue） */
-  --color-accent: #6b93ff;
-  --color-accent-strong: #2f5fe0;
-  --color-accent-soft: #1c2a4d;
+  --color-accent: #5CCBFF;
+  --color-accent-strong: #5CCBFF;
+  --color-accent-soft: #2C3F7A;
 
-  /* 文字 */
-  --font-sans: "Noto Sans JP", "Hiragino Sans", "Yu Gothic UI", Meiryo, system-ui, sans-serif;
+  /* 文字（Higure Web = ひぐれゴシック。css/fonts.css） */
+  --font-sans: "Higure Web", "Hiragino Maru Gothic ProN", "Hiragino Sans", "Yu Gothic UI", Meiryo, system-ui, sans-serif;
   --font-mono: ui-monospace, Consolas, monospace;
   --text-xs: 12px;      --leading-xs: 16px;
   --text-sm: 14px;      --leading-sm: 20px;
@@ -37,6 +43,7 @@
   --text-lg: 20px;      --leading-lg: 30px;
   --text-xl: 28px;      --leading-xl: 36px;
   --text-display: 40px; --leading-display: 48px;
+  --text-hero: 64px;    --leading-hero: 64px;     /* 進捗の画面の大きな % */
 
   /* 余白（4px 刻み） */
   --space-1: 4px;
@@ -49,12 +56,14 @@
   --space-8: 48px;
 
   /* 角丸・影・動き */
-  --radius-sm: 8px;
-  --radius-md: 12px;
-  --radius-lg: 18px;
+  --radius-sm: 12px;
+  --radius-md: 16px;
+  --radius-lg: 26px;
   --radius-pill: 999px;
-  --shadow-card: 0 1px 2px rgba(0, 0, 0, .35), 0 4px 12px rgba(0, 0, 0, .25);
-  --shadow-lift: 0 12px 28px rgba(0, 0, 0, .45);
+  --shadow-pop-sm: 0 3px 0 var(--color-shadow-pop);   /* ボタン・欄（押すと消えて下がる） */
+  --shadow-pop: 0 5px 0 var(--color-shadow-pop);      /* カード・問題 */
+  --shadow-card: var(--shadow-pop);
+  --shadow-lift: 0 12px 28px rgba(8, 5, 20, .55);
   --motion-fast: 120ms;
   --motion-base: 200ms;
   --motion-flip: 320ms;
@@ -65,7 +74,7 @@
   --max-width: 560px;
   --book-tabs-height: 56px;
   --book-tab-min-width: 140px;
-  --bottom-nav-height: 60px;
+  --bottom-nav-height: 64px;
   --card-min-height: 240px;
   --tap-target-min: 44px;
   --edge-gutter: 16px;      /* iPhone の「戻る」スワイプとぶつからない余白 */
@@ -74,14 +83,14 @@
 /* 冊の色：<body data-accent="blue|green">（Book.accent と同じ名前）。3冊目以降は blue → green を繰り返す */
 /* blue も書いておく：緑の冊の画面の中で、青の見本（Swatch・BookTabs）を青に戻すため */
 [data-accent="blue"] {
-  --color-accent: #6b93ff;
-  --color-accent-strong: #2f5fe0;
-  --color-accent-soft: #1c2a4d;
+  --color-accent: #5CCBFF;
+  --color-accent-strong: #5CCBFF;
+  --color-accent-soft: #2C3F7A;
 }
 [data-accent="green"] {
-  --color-accent: #3fcf86;
-  --color-accent-strong: #177a49;
-  --color-accent-soft: #16352a;
+  --color-accent: #6FF0B4;
+  --color-accent-strong: #6FF0B4;
+  --color-accent-soft: #24505A;
 }
 
 /* 動きを減らす設定の人には、裏返し・スワイプのアニメーションをなくす */

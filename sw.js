@@ -2,13 +2,17 @@
 // ファイルを変えたら VERSION を上げる（上げると、開いている画面に「新しい版があります」が出る）。
 // 同じサイトのファイルだけを扱い、Supabase など外への通信には手を出さない。
 
-const VERSION = 'wc-0.2.5';
+const VERSION = 'wc-0.3.0';
+// フォント（fonts/*.woff）は版ごとに取り直さない：大きいので、使った分だけ別の入れ物（FONT_CACHE）に入れておく。
+// フォントを作り直したら FONT_CACHE の数字を上げる
+const FONT_CACHE = 'fonts-higure-1';
 const FILES = [
   './',
   'index.html',
   'manifest.webmanifest',
   'config.js',
   'vendor/supabase.js',
+  'css/fonts.css',
   'css/tokens.css',
   'css/app.css',
   'js/main.js',
@@ -30,6 +34,8 @@ const FILES = [
   'js/ui/shell.js',
   'js/ui/card.js',
   'js/ui/quizview.js',
+  'js/ui/list.js',
+  'js/ui/progress.js',
   'js/ui/data.js',
   'sample/sample-book.json',
   'icons/icon.svg',
@@ -45,7 +51,7 @@ self.addEventListener('install', (event) => {
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches.keys()
-      .then((keys) => Promise.all(keys.filter((k) => k.startsWith('wc-') && k !== VERSION).map((k) => caches.delete(k))))
+      .then((keys) => Promise.all(keys.filter((k) => (k.startsWith('wc-') && k !== VERSION) || (k.startsWith('fonts-') && k !== FONT_CACHE)).map((k) => caches.delete(k))))
       .then(() => self.clients.claim()),
   );
 });
@@ -66,6 +72,14 @@ self.addEventListener('fetch', (event) => {
     if (url.pathname === root || url.pathname === root + 'index.html') {
       event.respondWith(caches.match('index.html').then((r) => r || fetch(req)));
     }
+    return;
+  }
+  if (url.pathname.endsWith('.woff')) {
+    // フォント：入れ物にあればそれを出し、なければ読んで入れておく（次からはオフラインでも出る）
+    event.respondWith(caches.open(FONT_CACHE).then((c) => c.match(req).then((hit) => hit || fetch(req).then((res) => {
+      if (res.ok) c.put(req, res.clone());
+      return res;
+    }))));
     return;
   }
   event.respondWith(caches.match(req).then((r) => r || fetch(req)));

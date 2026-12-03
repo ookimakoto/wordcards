@@ -36,9 +36,10 @@ export function mountCard(root) {
   el.status = h('select', { class: 'select', id: 'filter-status', 'aria-label': '状態で絞り込む', onchange: () => {
     store.setFilter({ status: /** @type {any} */ (/** @type {HTMLSelectElement} */ (el.status).value) });
   } },
+  // 選んだときに欄の中で切れないように 4 字まで（3 つ並べても 375px の幅に入る）
   h('option', { value: 'all' }, 'すべて'),
-  h('option', { value: 'not_yet' }, 'まだの単語'),
-  h('option', { value: 'learned' }, '覚えた単語'));
+  h('option', { value: 'not_yet' }, 'まだの語'),
+  h('option', { value: 'learned' }, '覚えた語'));
   el.partWrap = h('div', {}, el.part);
   el.chapterWrap = h('div', {}, el.chapter);
   el.filters = h('div', { class: 'filters' }, el.partWrap, el.chapterWrap, h('div', {}, el.status));
@@ -129,13 +130,16 @@ function renderFlip() {
 
 /** 覚えた（1）／まだ（-1）にして次へ @param {1|-1} dir */
 function commit(dir) {
-  if (busy || !shownKey) return;
+  const book = store.currentBook();
+  if (busy || !shownKey || !book) return;
   busy = true;
+  // 仕分ける語は、払った時点で見えていた語に決めておく（動いているあいだに冊やタブを変えても、ほかの語にしない）
+  const target = { bookId: book.id, wordKey: shownKey };
   el.card.classList.add('busy');
   setStamps(dir);
   flyOut(el.card, dir);
   window.setTimeout(() => {
-    const w = store.mark(dir > 0 ? 'learned' : 'not_yet');
+    const w = store.mark(dir > 0 ? 'learned' : 'not_yet', target);
     reset(el.card, true);
     setStamps(0);
     busy = false;
@@ -200,9 +204,9 @@ export function updateCard() {
   el.partWrap.hidden = parts.length === 0;
   el.chapterWrap.hidden = parts.length === 0;
   el.chapterHelp.hidden = parts.length === 0 || v.filter.part != null;
-  fillSelect(/** @type {HTMLSelectElement} */ (el.part), [['', 'すべての部'], ...parts.map((p) => [String(p.part), `第${p.part}部（${p.count}語）`])], v.filter.part);
+  fillSelect(/** @type {HTMLSelectElement} */ (el.part), [['', '全ての部'], ...parts.map((p) => [String(p.part), `第${p.part}部（${p.count}語）`])], v.filter.part);
   const chapters = chaptersOf(words, v.filter.part);
-  fillSelect(/** @type {HTMLSelectElement} */ (el.chapter), [['', 'すべての章'], ...chapters.map((c) => [String(c.chapter), `第${c.chapter}章${c.title ? ' ' + c.title : ''}（${c.count}語）`])], v.filter.chapter);
+  fillSelect(/** @type {HTMLSelectElement} */ (el.chapter), [['', '全ての章'], ...chapters.map((c) => [String(c.chapter), `第${c.chapter}章${c.title ? ' ' + c.title : ''}（${c.count}語）`])], v.filter.chapter);
   /** @type {HTMLSelectElement} */ (el.chapter).disabled = v.filter.part == null;
   /** @type {HTMLSelectElement} */ (el.status).value = v.filter.status;
   el.filters.classList.toggle('filters-one', parts.length === 0);
@@ -241,7 +245,7 @@ export function updateCard() {
   el.chapterBack.textContent = label;
   const isLearned = statusOf(progress, key) === 'learned';
   el.badge.textContent = isLearned ? '覚えた' : 'まだ';
-  el.badge.className = `badge${isLearned ? ' badge-learned' : ''}`;
+  el.badge.className = `badge ${isLearned ? 'badge-learned' : 'badge-notyet'}`;
   el.pos.textContent = String(v.index + 1);
   el.len.textContent = String(deck.length);
   /** @type {HTMLButtonElement} */ (el.prev).disabled = v.index === 0;

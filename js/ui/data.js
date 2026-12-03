@@ -470,10 +470,14 @@ async function onFile() {
     draft.fileName = f.name;
     el.fileNote.textContent = `${f.name}（${encoding === 'shift_jis' ? 'Shift_JIS' : 'UTF-8'}）を読みました`;
     const name = /** @type {HTMLInputElement} */ (document.getElementById('import-name'));
-    if (!name.value) name.value = f.name.replace(/\.(csv|tsv|txt)$/i, '');
+    // 欄の maxlength は打つときにしか効かないので、ファイル名から入れるときは自分で 100 文字に切る
+    if (!name.value) name.value = store.clampTitle(f.name.replace(/\.(csv|tsv|txt)$/i, ''));
     updateImportButtons();
   } catch (e) {
     showToast(e instanceof Error ? e.message : 'ファイルを読めませんでした', { tone: 'danger' });
+  } finally {
+    // 同じファイルを選び直しても読めるように、選んだファイルを空にしておく（空にしないと change が起きない）
+    /** @type {HTMLInputElement} */ (el.file).value = '';
   }
 }
 

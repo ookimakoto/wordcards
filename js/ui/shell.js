@@ -1,9 +1,10 @@
 // @ts-check
-// S00 外枠：冊タブ（BookTabs）・見出し行（HeaderLine と SyncStatus）・下タブ（BottomNav）
+// S00 外枠：冊タブ（BookTabs）・見出し行（HeaderLine と SyncStatus）・下タブ（BottomNav：カード・クイズ・一覧・進捗・データ）
 
 import * as store from '../store.js';
 import { countLearned } from '../deck.js';
 import { syncStatus } from '../sync.js';
+import { TABS } from '../types.js';
 import { ago, byId, h, icon } from './dom.js';
 
 const SYNC_TEXT = {
@@ -75,7 +76,7 @@ export function updateShell() {
 
   // 画面と下タブ
   const tab = store.state.view.tab;
-  for (const name of ['card', 'quiz', 'data']) {
+  for (const name of TABS) {
     byId(`screen-${name}`).hidden = name !== tab;
   }
   document.querySelectorAll('.nav-btn').forEach((b) => {

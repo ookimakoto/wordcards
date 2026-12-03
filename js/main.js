@@ -8,6 +8,8 @@ import { byId } from './ui/dom.js';
 import { mountShell, updateShell } from './ui/shell.js';
 import { mountCard, onCardKey, updateCard } from './ui/card.js';
 import { mountQuiz, onQuizKey, updateQuiz } from './ui/quizview.js';
+import { mountList, updateList } from './ui/list.js';
+import { mountProgress, updateProgress } from './ui/progress.js';
 import { mountData, updateData } from './ui/data.js';
 import { goSync } from './ui/common.js';
 import { showToast } from './ui/toast.js';
@@ -22,6 +24,8 @@ S.setErrorHandler((e) => {
 mountShell();
 mountCard(byId('screen-card'));
 mountQuiz(byId('screen-quiz'));
+mountList(byId('screen-list'));
+mountProgress(byId('screen-progress'));
 mountData(byId('screen-data'));
 
 let lastTab = '';
@@ -29,6 +33,8 @@ store.subscribe(() => {
   updateShell();
   updateCard();
   updateQuiz();
+  updateList();
+  updateProgress();
   updateData();
   const tab = store.state.view.tab;
   if (tab !== lastTab) {
@@ -53,9 +59,10 @@ document.addEventListener('keydown', (e) => {
   else if (tab === 'quiz') onQuizKey(e);
 });
 
-// ほかのタブで変わったら読み直す
+// ほかのタブで変わったら読み直す。見ている画面（冊・タブ・山札の位置）はこのタブのものを残す
+// （e.key が null のときは、ほかのタブで保存場所が丸ごと消されたので、全部読み直す）
 window.addEventListener('storage', (e) => {
-  if (S.isOurKey(e.key)) store.load();
+  if (S.isOurKey(e.key)) store.load({ keepView: e.key !== null });
 });
 
 // オフライン用の Service Worker（PWA）。

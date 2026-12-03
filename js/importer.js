@@ -27,7 +27,8 @@ import { CsvError, detectDelimiter, parseCsv } from './csv.js';
  * @property {{ count: number, parts: number, chapters: number }} stats
  */
 
-const LIMITS = { term: 200, definition: 2000, chapterTitle: 200, wordKey: 300 };
+/** 1 語の文字数の上限（サーバーの制約と同じ） */
+export const LIMITS = { term: 200, definition: 2000, chapterTitle: 200, wordKey: 300 };
 
 /**
  * バイト列を文字列にする。まず UTF-8 として厳しめに読み、だめなら Shift_JIS（日本語版 Excel の CSV）

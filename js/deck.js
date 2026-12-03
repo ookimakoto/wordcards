@@ -1,5 +1,5 @@
 // @ts-check
-// 山札（カードの並び）と、絞り込みの選択肢を作る。画面にもストレージにも触らない純粋な関数だけ。
+// 山札（カードの並び）と、絞り込みの選択肢、一覧の絞り込み・進捗の内訳を作る。画面にもストレージにも触らない純粋な関数だけ。
 
 /** @typedef {import('./types.js').Word} Word */
 /** @typedef {import('./types.js').Progress} Progress */
@@ -125,6 +125,66 @@ export function chapterLabel(w) {
   if (w.chapter != null) parts.push(`第${w.chapter}章`);
   if (w.chapterTitle) parts.push(w.chapterTitle);
   return parts.join(' ');
+}
+
+/**
+ * 探すための文字：全角と半角・大文字と小文字・カタカナとひらがなを同じにする
+ * @param {string} s
+ */
+export function foldText(s) {
+  return s.normalize('NFKC').toLowerCase()
+    .replace(/[ァ-ヶ]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0x60))
+    .trim();
+}
+
+/** @type {WeakMap<Word, string>} 語ごとの探す文字（何度も作らない） */
+const folded = new WeakMap();
+/** @param {Word} w */
+function haystack(w) {
+  let s = folded.get(w);
+  if (s == null) { s = `${foldText(w.term)}\n${foldText(w.definition)}`; folded.set(w, s); }
+  return s;
+}
+
+/**
+ * 一覧に出す語（S03）。状態と探す言葉で絞り、CSV の順に並べる。
+ * 探す言葉は用語と意味から探し、空白で区切ると、全部を含む語だけ
+ * @param {Word[]} words
+ * @param {Record<string, Progress>|undefined} progress
+ * @param {string} query
+ * @param {import('./types.js').StatusFilter} status
+ */
+export function listWords(words, progress, query, status) {
+  const tokens = foldText(query).split(/\s+/).filter(Boolean);
+  return words
+    .filter((w) => (status === 'all' || statusOf(progress, w.wordKey) === status) &&
+      tokens.every((t) => haystack(w).includes(t)))
+    .sort((a, b) => a.sortOrder - b.sortOrder);
+}
+
+/**
+ * 部ごと・章ごとの覚えた数（S04 進捗）。部のない冊は空の配列。
+ * 部のない語は「部なし」、部の中で章のない語は（ほかに章があるときだけ）「章なし」にまとめる
+ * @param {Word[]} words
+ * @param {Record<string, Progress>|undefined} progress
+ * @returns {{ key: string, name: string, part: number|null, total: number, learned: number, chapters: { name: string, total: number, learned: number }[] }[]}
+ */
+export function breakdown(words, progress) {
+  const parts = partsOf(words);
+  if (!parts.length) return [];
+  const out = parts.map(({ part }) => {
+    const inPart = words.filter((w) => w.part === part);
+    const chapters = chaptersOf(words, part).map((c) => {
+      const ws = inPart.filter((w) => w.chapter === c.chapter);
+      return { name: `第${c.chapter}章${c.title ? ' ' + c.title : ''}`, total: ws.length, learned: countLearned(ws, progress) };
+    });
+    const noChapter = inPart.filter((w) => w.chapter == null);
+    if (chapters.length && noChapter.length) chapters.push({ name: '章なし', total: noChapter.length, learned: countLearned(noChapter, progress) });
+    return { key: String(part), name: `第${part}部`, part: /** @type {number|null} */ (part), total: inPart.length, learned: countLearned(inPart, progress), chapters };
+  });
+  const noPart = words.filter((w) => w.part == null);
+  if (noPart.length) out.push({ key: 'none', name: '部なし', part: null, total: noPart.length, learned: countLearned(noPart, progress), chapters: [] });
+  return out;
 }
 
 /**
