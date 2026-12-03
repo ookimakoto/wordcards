@@ -97,6 +97,33 @@ export function rateLimitMessage(code, message) {
 }
 
 /**
+ * supabase-js がログインを保存する場所の名前（初期設定：sb-<プロジェクトの ID>-auth-token）
+ * @param {string} supabaseUrl
+ */
+export function authStorageKey(supabaseUrl) {
+  return `sb-${new URL(supabaseUrl).hostname.split('.')[0]}-auth-token`;
+}
+
+/**
+ * 端末に保存されているログイン（supabase-js が書いた JSON）から、ユーザーを読む。
+ * オフラインで開いて通行証（access token）を取り替えられなかったとき、supabase-js は「ログインなし」と知らせてくるが、
+ * 保存されたログインは残っている。本当のログアウトと見分けるために使う
+ * @param {string|null} json
+ * @returns {{ id: string, email: string }|null}
+ */
+export function storedSessionUser(json) {
+  if (!json) return null;
+  try {
+    const s = JSON.parse(json);
+    const id = s?.user?.id;
+    if (!s?.refresh_token || typeof id !== 'string' || !id) return null;
+    return { id, email: String(s.user.email ?? '') };
+  } catch {
+    return null;
+  }
+}
+
+/**
  * リンクを送るときの戻り先（このアプリの入り口の URL。? や # の後ろは付けない）
  * @param {string} href  今のページの URL
  */

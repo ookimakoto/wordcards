@@ -18,7 +18,7 @@
 import * as store from './store.js';
 import { PUSH_ORDER, SYNC_RULES } from './types.js';
 import { TABLES, chunk, isRowError, remotePk, rowBuilder, sameTitlePairs, splitPk } from './syncrows.js';
-import { appEntryUrl, parseLoginLink, rateLimitMessage, readAuthRedirect } from './authlink.js';
+import { appEntryUrl, authStorageKey, parseLoginLink, rateLimitMessage, readAuthRedirect, storedSessionUser } from './authlink.js';
 import { SUPABASE_KEY, SUPABASE_URL } from '../config.js';
 
 /** @typedef {import('./types.js').TableName} TableName */
@@ -46,6 +46,8 @@ const CHANGE_REASONS = new Set(['progress', 'quiz', 'words', 'books']);
 const REFRESH_AFTER_MS = 15_000;
 /** 失敗したとき、もう一度ためすまでの時間 */
 const RETRY_MS = 60_000;
+/** 通行証を取り替えられなかったとき、もう一度ためすまでの時間（つながっていれば、すぐ直ることが多い） */
+const AUTH_RETRY_MS = 15_000;
 /** これより長くかかったら「同期中」を出す（すぐ終わる同期で表示がちらつかないように） */
 const SHOW_SYNCING_AFTER_MS = 400;
 
@@ -65,6 +67,11 @@ const st = {
   /** @type {string|null} 画面に出す説明（エラーのときなど） */ message: null,
   /** @type {string|null} ログインできなかった理由（ログイン前の画面に出す。リンクが期限切れなど） */ authError: null,
   /** @type {FirstSyncPlan|null} */ plan: null,
+  /** ログインは端末に残っているが、通行証（access token）を取り替えられていない（オフラインで開いたときなど） */
+  waitingAuth: false,
+  /** 通行証をサーバーに断られた（401）。次は期限に関係なく取り替える */
+  forceRefresh: false,
+  recovering: false,
   preparing: false,
   running: false,
   again: false,
@@ -75,11 +82,12 @@ const st = {
 
 // ---------------------------------------------------------------- 画面から使う
 
-/** @returns {{ state: SyncUiState, lastSyncedAt: string|null, email: string|null, message: string|null, authError: string|null, pending: number }} */
+/** @returns {{ state: SyncUiState, lastSyncedAt: string|null, signedIn: boolean, email: string|null, message: string|null, authError: string|null, pending: number }} */
 export function syncStatus() {
   return {
     state: st.state,
     lastSyncedAt: store.state.sync.lastSyncedAt,
+    signedIn: !!st.user,
     email: st.user?.email ?? null,
     message: st.message,
     authError: st.authError,
@@ -129,7 +137,17 @@ export function initSync(onLink) {
     }
     if (CHANGE_REASONS.has(reason) && store.state.outbox.length) schedule(SYNC_RULES.debounceMs);
   });
-  setState('local');
+  // 端末にログインが残っていれば、開いた瞬間から「ログイン中」と出す。
+  // supabase-js の確認（INITIAL_SESSION）は、オフラインだと通行証の取り替えを 30 秒ほど粘ってから来るので、それを待たない。
+  // 確認が済むまでは同期しない（waitingAuth）。済んだら onSession が同期を始める
+  const saved = savedUser();
+  if (saved) {
+    st.user = saved;
+    st.waitingAuth = true;
+    setState(navigator.onLine ? 'syncing' : 'offline');
+  } else {
+    setState('local');
+  }
 
   if (link.kind === 'session') finishLinkLogin(link.accessToken, link.refreshToken, onLink);
   else if (link.kind === 'error') showLinkError(link.code, link.description, onLink);
@@ -203,6 +221,8 @@ export async function signOut() {
   st.plan = null;
   if (st.client) await st.client.auth.signOut({ scope: 'local' });
   st.user = null;
+  st.waitingAuth = false;
+  st.forceRefresh = false;
   st.message = null;
   st.authError = null;
   setState('local');
@@ -211,7 +231,8 @@ export async function signOut() {
 /** 「いま同期する」 */
 export async function syncNow() {
   window.clearTimeout(st.timer);
-  if (st.user && !st.plan && store.state.sync.userId !== st.user.id) await start();
+  if (st.waitingAuth) await recoverAuth();
+  else if (st.user && !st.plan && store.state.sync.userId !== st.user.id) await start();
   else await runSync();
 }
 
@@ -241,21 +262,95 @@ export async function finishFirstSync(mode, mergeLocalIds) {
 
 // ---------------------------------------------------------------- ログインの状態
 
-/** @param {string} event @param {any} session */
+/**
+ * ログインの状態が変わったとき（supabase-js の知らせ、またはこのファイルの中から）
+ * @param {string} event  INITIAL_SESSION / SIGNED_IN / TOKEN_REFRESHED / SIGNED_OUT など。NO_SESSION は「確かめたら通行証がなかった」
+ * @param {any} session
+ */
 function onSession(event, session) {
-  const u = session?.user ? { id: String(session.user.id), email: String(session.user.email ?? '') } : null;
+  /** @type {{ id: string, email: string }|null} */
+  let u = session?.user ? { id: String(session.user.id), email: String(session.user.email ?? '') } : null;
+  // 通行証を取り替えられなかっただけ（オフラインで開いたときなど）なら、ログアウトにしない。
+  // supabase-js は「ログインなし」と知らせてくるが、端末にはログインが残っている。本当のログアウトなら SIGNED_OUT が来て、保存も消える
+  let waiting = false;
+  if (!u && event !== 'SIGNED_OUT') {
+    u = savedUser();
+    waiting = !!u;
+  }
+  const wasWaiting = st.waitingAuth;
+  const hadUser = !!st.user;
   const changed = u?.id !== st.user?.id;
+  st.waitingAuth = waiting;
   st.user = u;
   if (u) st.authError = null;
   if (!u) {
     st.plan = null;
+    st.forceRefresh = false;
     if (changed) st.message = null;
+    // ログアウトを押していないのに外れた（ほかのタブでログアウトした・ログインが無効になった）
+    if (hadUser) st.authError = 'ログインが外れました。同期するには、もう一度ログインしてください';
     setState('local');
     return;
   }
-  // トークンの更新などで同じ人の通知が来たときは、何もしない（画面に戻ったときの同期は別に動く）
-  if (!changed && event !== 'INITIAL_SESSION') return;
+  if (waiting) {
+    window.clearTimeout(st.timer);
+    if (navigator.onLine) {
+      st.message = 'ログインの確認ができませんでした。少し待つと、自動でやり直します（ログアウトはしなくて大丈夫です）';
+      setState('paused');
+      retryLater();
+    } else {
+      st.message = null;
+      setState('offline');
+    }
+    return;
+  }
+  // 通行証の更新などで同じ人の通知が来たときは、何もしない（画面に戻ったときの同期は別に動く）。
+  // ただし、通行証の取り替えを待っていたなら、ここから同期を始める
+  if (!changed && !wasWaiting && event !== 'INITIAL_SESSION') return;
+  st.message = null;
   start();
+}
+
+/** 端末に保存されているログインのユーザー（なければ null） */
+function savedUser() {
+  try {
+    return storedSessionUser(localStorage.getItem(authStorageKey(SUPABASE_URL)));
+  } catch {
+    return null;
+  }
+}
+
+/** 通行証の取り替えを待っているとき：もう一度ためす。うまくいけば同期を始める */
+async function recoverAuth() {
+  if (!st.waitingAuth || st.recovering) return;
+  if (!navigator.onLine) { setState('offline'); return; }
+  st.recovering = true;
+  try {
+    // getSession は、期限が切れていればここで取り替える。サーバーに断られたあと（401）は、期限に関係なく取り替える
+    const r = st.forceRefresh ? await st.client.auth.refreshSession() : await st.client.auth.getSession();
+    const session = r?.data?.session ?? null;
+    if (session) {
+      st.forceRefresh = false;
+      onSession('TOKEN_REFRESHED', session);
+    } else if (!savedUser()) {
+      onSession('SIGNED_OUT', null); // 保存されたログインも消えていた（ログインが無効になった）
+    } else {
+      retryLater();
+    }
+  } catch {
+    retryLater();
+  } finally {
+    st.recovering = false;
+  }
+}
+
+/**
+ * 少し待って、もう一度ためす（その前に画面に戻ったり、つながったりしたら、そのときにもためす）
+ * @param {number} [ms]
+ */
+function retryLater(ms = st.waitingAuth ? AUTH_RETRY_MS : RETRY_MS) {
+  window.clearTimeout(st.retryTimer);
+  st.retryTimer = window.setTimeout(() => schedule(0), ms);
 }
 
 async function start() {
@@ -310,15 +405,17 @@ function schedule(ms, onlyIfStale = false) {
   if (onlyIfStale && Date.now() - st.lastRun < REFRESH_AFTER_MS) return;
   window.clearTimeout(st.timer);
   st.timer = window.setTimeout(() => {
+    // 通行証の取り替えを待っているなら、まずそれをためす
+    if (st.waitingAuth) recoverAuth();
     // 初めての同期の確認がまだ（前にためして失敗した）なら、そこからやり直す
-    if (st.user && store.state.sync.userId !== st.user.id) start();
+    else if (st.user && store.state.sync.userId !== st.user.id) start();
     else runSync();
   }, ms);
 }
 
 /** ログインしていて、初めての同期の確認も済んでいるか */
 function ready() {
-  return !!(st.client && st.user && !st.plan && !st.preparing && store.state.sync.userId === st.user.id);
+  return !!(st.client && st.user && !st.waitingAuth && !st.plan && !st.preparing && store.state.sync.userId === st.user.id);
 }
 
 async function runSync() {
@@ -330,6 +427,13 @@ async function runSync() {
   window.clearTimeout(st.retryTimer);
   const slow = window.setTimeout(() => setState('syncing'), SHOW_SYNCING_AFTER_MS);
   try {
+    // 通行証を取り替えられないまま送ると、ログインなし（anon）として扱われて弾かれる。先に確かめる
+    const { data: auth } = await st.client.auth.getSession();
+    if (!auth?.session) {
+      window.clearTimeout(slow);
+      onSession('NO_SESSION', null);
+      return;
+    }
     let dropped = 0;
     await withLock(async () => {
       await pullAll();
@@ -509,8 +613,11 @@ function fail(e) {
     st.message = 'サーバーに表がありません。schema.sql を Supabase の SQL Editor で実行してください';
     setState('error');
   } else if (status === 401 || code === 'PGRST301' || code === 'PGRST303') {
-    st.message = 'ログインの期限が切れました。ログアウトして、もう一度ログインしてください';
-    setState('error');
+    // 通行証を断られた。ログアウトはさせず、通行証を取り替えてやり直す（ログインし直すにはメールが要るので）
+    st.waitingAuth = true;
+    st.forceRefresh = true;
+    st.message = 'ログインの確認ができませんでした。少し待つと、自動でやり直します（ログアウトはしなくて大丈夫です）';
+    setState('paused');
   } else if (code === '42501') {
     st.message = 'サーバーの権限の設定が合っていません。schema.sql の最後の grant まで実行したか確かめてください';
     setState('error');
@@ -519,8 +626,7 @@ function fail(e) {
     setState('error');
   }
   // 少し待って、もう一度ためす（その前に画面に戻ったり、変更したりしたら、そのときにも同期する）
-  window.clearTimeout(st.retryTimer);
-  st.retryTimer = window.setTimeout(() => schedule(0), RETRY_MS);
+  retryLater();
 }
 
 /**

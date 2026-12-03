@@ -117,7 +117,7 @@ function updateSync() {
   const available = syncAvailable();
   const s = syncStatus();
   const plan = firstSyncPlan();
-  const signedIn = !!s.email;
+  const signedIn = s.signedIn;
   // リンクを待っている間に、このタブ（貼ったとき）かほかのタブ（リンクを押したとき）でログインした
   if (signedIn && auth.step === 'link') {
     auth.step = 'email';
@@ -162,7 +162,7 @@ function updateSync() {
   }
 
   if (signedIn) {
-    el.account.textContent = `ログイン中：${s.email}`;
+    el.account.textContent = s.email ? `ログイン中：${s.email}` : 'ログイン中';
     el.syncLine.textContent = statusLine(s);
     el.syncError.hidden = !s.message;
     el.syncError.textContent = s.message ?? '';
@@ -270,7 +270,8 @@ async function onSyncNow() {
 async function onSignOut() {
   const r = await openDialog({
     title: 'ログアウトしますか？',
-    body: 'この端末の単語と進捗は残ります。ログアウトしている間の変更は、また同じアドレスでログインしたときに送ります。',
+    body: 'この端末の単語と進捗は残ります。ログアウトしている間の変更は、また同じアドレスでログインしたときに送ります。'
+      + 'ログインし直すにはメールが要ります（Supabase 標準のメールは 1 時間に 2 通まで）。',
     actions: [
       { label: 'やめる', value: 'cancel', autofocus: true },
       { label: 'ログアウト', value: 'out', variant: 'primary' },
@@ -553,7 +554,7 @@ async function onBackupFile() {
     const r = await openDialog({
       title: 'バックアップで置き換えますか？',
       body: `${c.books} 冊・${c.words} 語のバックアップです。この端末の今のデータ（${store.state.books.length} 冊）は消えて、バックアップの中身に置き換わります。` +
-        (syncStatus().email ? '同期しているので、ほかの端末のデータも置き換わります。' : '') + '元に戻せません。',
+        (syncStatus().signedIn ? '同期しているので、ほかの端末のデータも置き換わります。' : '') + '元に戻せません。',
       actions: [
         { label: 'やめる', value: 'cancel', autofocus: true },
         { label: '置き換える', value: 'replace', variant: 'danger' },
