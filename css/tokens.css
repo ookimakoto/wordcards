@@ -28,6 +28,7 @@
   --color-pop: #FF7FD0;           /* 進捗バーの色の流れの先 */
   --color-shadow-pop: #14102A;    /* ずらした影の色 */
   --color-scrim: rgba(13, 9, 30, .74);
+  --color-veil: rgba(29, 23, 54, .45);  /* クイズで答えたあとに選択肢を覆う幕（下の ✓ ✕ の色が見える薄さ。bg の 45%） */
 
   /* 冊ごとに変わるアクセント（初期値 = blue） */
   --color-accent: #5CCBFF;

@@ -222,8 +222,18 @@ main:focus { outline: none; }
 .choice.wrong { background: var(--color-danger-soft); border-color: var(--color-danger); }
 .choice.wrong::after { content: "✕"; color: var(--color-danger); font-weight: 900; }
 .choice.dim { opacity: .55; }
-/* 答えたあとは、選択肢の欄のどこを押しても次の問題へ（pointer にすると、iPhone ですきまを押したときも click が届く） */
-.choices.answered, .choice[aria-disabled="true"] { cursor: pointer; }
+.choice[aria-disabled="true"] { cursor: default; }
+
+/* 答えたあとに選択肢を覆う半透明の幕（1 つのボタン）。どこを押しても次の問題へ。下の ✓ ✕ の色が見える薄さにする */
+.choice-area { position: relative; }
+.veil { position: absolute; inset: calc(-1 * var(--space-2)); display: grid; place-items: center; padding: 0;
+  background: var(--color-veil); border: 0; border-radius: var(--radius-lg); cursor: pointer; }
+.veil-label { display: inline-flex; align-items: center; gap: var(--space-2); min-height: var(--tap-target-min);
+  padding: 0 var(--space-5); border-radius: var(--radius-pill); border: 2px solid var(--color-accent-strong);
+  background: var(--color-accent-strong); color: var(--color-on-accent); font-size: var(--text-base); font-weight: 900;
+  box-shadow: var(--shadow-pop-sm); }
+.veil-label::after { content: "›"; font-size: var(--text-lg); line-height: 1; }
+.veil:active .veil-label { transform: translateY(3px); box-shadow: none; }
 .choice[aria-disabled="true"]:hover { background: var(--color-surface); }
 .choice.correct[aria-disabled="true"]:hover { background: var(--color-success-soft); }
 .choice.wrong[aria-disabled="true"]:hover { background: var(--color-danger-soft); }

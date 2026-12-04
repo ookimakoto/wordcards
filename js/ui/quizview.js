@@ -30,10 +30,13 @@ export function mountQuiz(root) {
   el.qText = h('h2', {});
   el.review = h('p', { class: 'note', text: '「まだ」の単語がないので、覚えた単語から復習として出しています' });
   el.question = h('div', { class: 'question', tabindex: '-1' }, el.qChapter, el.qText);
-  el.choices = h('div', { class: 'stack choices', role: 'group', 'aria-label': '選択肢', onclick: onChoicesClick });
+  el.choices = h('div', { class: 'stack', role: 'group', 'aria-label': '選択肢', onclick: onChoicesClick });
+  // 答えたあとに選択肢を覆う半透明の幕。幕のどこをタップしても次の問題へ（2026-12-04 ユーザーの希望。前は下に「次の問題へ」の大きいボタンがあった）。
+  // 幕そのものを 1 つのボタンにして、キーボード（Enter・Space）と読み上げでも「次の問題へ」として使えるようにする
+  el.next = h('button', { type: 'button', class: 'veil', onclick: onNextClick }, h('span', { class: 'veil-label' }, '次の問題へ'));
+  el.choiceArea = h('div', { class: 'choice-area' }, el.choices, el.next);
   el.result = h('p', { class: 'result', role: 'status' });
-  el.next = h('button', { type: 'button', class: 'btn btn-primary btn-lg', onclick: goNext }, '次の問題へ');
-  el.body = h('div', { class: 'stack' }, el.review, el.question, el.choices, el.result, el.next);
+  el.body = h('div', { class: 'stack' }, el.review, el.question, el.choiceArea, el.result);
 
   el.tooFewText = h('p', {});
   // 冊の語が足りないときは、絞り込みを外しても解決しないので、取り込みへ案内する
@@ -45,25 +48,28 @@ export function mountQuiz(root) {
   root.append(h('h1', { class: 'sr-only' }, '4択クイズ'), el.stats, el.body, el.tooFew, el.empty, el.noBooks);
 }
 
+// store の通知はその場で画面を書き換えるので、フォーカスは待たずに移せる
+// （requestAnimationFrame で待つと、窓が裏にあるときなどに遅れて、別の所にフォーカスが残ることがあった）
 function goNext() {
   store.nextQuestion();
-  requestAnimationFrame(() => el.question.focus());
+  if (!el.question.closest('[hidden]')) el.question.focus();
+}
+
+/** 選択肢の欄を押したとき：答える前だけ、押した選択肢で答える（答えたあとは上に幕がある） @param {MouseEvent} e */
+function onChoicesClick(e) {
+  const qz = store.state.ui.quiz;
+  if (!qz || qz.answered) return;
+  const btn = e.target instanceof Element ? e.target.closest('.choice') : null;
+  if (btn instanceof HTMLElement) choose(Number(btn.dataset.i));
 }
 
 /**
- * 選択肢の欄を押したとき。答える前は、押した選択肢で答える。
- * 答えたあとは、欄のどこを押しても（選択肢のすきまも）次の問題へ。下の「次の問題へ」まで指を動かさなくていいように（2026-12-04 ユーザーの希望）
+ * 幕を押したとき：次の問題へ。指やマウスで押したとき（detail が 1 以上）は、答えてから 0.4 秒は進まない
+ * （答えをタップしたときに指が 2 回当たって、結果を見ないまま進まないように。キーボードの Enter・Space はすぐ進む）
  * @param {MouseEvent} e
  */
-function onChoicesClick(e) {
-  const qz = store.state.ui.quiz;
-  if (!qz) return;
-  if (!qz.answered) {
-    const btn = e.target instanceof Element ? e.target.closest('.choice') : null;
-    if (btn instanceof HTMLElement) choose(Number(btn.dataset.i));
-    return;
-  }
-  if (performance.now() - answeredAt < NEXT_GUARD_MS) return;
+function onNextClick(e) {
+  if (e.detail > 0 && performance.now() - answeredAt < NEXT_GUARD_MS) return;
   goNext();
 }
 
@@ -71,7 +77,7 @@ function onChoicesClick(e) {
 function choose(i) {
   answeredAt = performance.now();
   store.answer(i);
-  requestAnimationFrame(() => el.next.focus());
+  if (!el.next.hidden) el.next.focus();
 }
 
 /** クイズ画面でのキー操作（1〜4 で選ぶ） @param {KeyboardEvent} e */
@@ -146,7 +152,6 @@ export function updateQuiz() {
     }
   });
   el.next.hidden = !a;
-  el.choices.classList.toggle('answered', !!a);
   if (!a) { el.result.textContent = ''; el.result.className = 'result'; return; }
   const msg = {
     'learned-now': '正解！ 『覚えた』にしました',
