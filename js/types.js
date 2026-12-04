@@ -66,6 +66,8 @@ export const TABS = /** @type {const} */ (['card', 'quiz', 'list', 'progress', '
  * @property {boolean} shuffled
  * @property {string[]|null} deck   山札（wordKey の並び）。null はまだ作っていない。絞り込みかシャッフルを変えたときだけ作り直す
  * @property {number} index    deck.length と同じなら「一周おわり」
+ * @property {StatusFilter} [statusBefore]  「まだの単語だけでもう一周」で状態を「まだの語」に変える前の状態。
+ *   「最初から」でここに戻す。上の欄で状態を選び直したら消す
  */
 
 /**

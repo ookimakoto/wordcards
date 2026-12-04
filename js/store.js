@@ -3,7 +3,7 @@
 // 変えたら localStorage に保存し、同期用の送信待ちリスト（outbox）に積み、画面に知らせる。
 
 import * as S from './storage.js';
-import { buildDeck, defaultFilter, statusOf } from './deck.js';
+import { buildDeck, defaultFilter } from './deck.js';
 import { applyAnswer, pickQuestion } from './quiz.js';
 import { diffWords, LIMITS } from './importer.js';
 import { SCHEMA_VERSION } from './types.js';
@@ -283,17 +283,27 @@ export function move(delta) {
   emit('deck');
 }
 
-/** もう一周 @param {boolean} onlyNotYet */
+/**
+ * もう一周（一周おわりの画面から）
+ * - まだだけ：上の「状態」も「まだの語」にして山札を作り直す（部・章はそのまま）。前の状態は statusBefore に覚えておく。
+ *   山札だけを絞ると、混ぜる・元の順に戻すなどで絞り込みのとおりに作り直したとき、覚えた語が戻ってしまう（2026-12-04 iPhone で見つけた）
+ * - 最初から：「まだだけ」で変える前の状態に戻して作り直す（まだの語を全部覚えたあとに押しても、空にならない）
+ * @param {boolean} onlyNotYet
+ */
 export function restartDeck(onlyNotYet) {
   const book = currentBook();
   if (!book) return;
   const v = bookView(book.id);
+  const before = v.filter.status;
   if (onlyNotYet) {
-    const p = progressOf(book.id);
-    v.deck = (v.deck ?? []).filter((k) => statusOf(p, k) !== 'learned');
+    if (before !== 'not_yet') v.statusBefore = before;
+    v.filter = { ...v.filter, status: 'not_yet' };
   } else {
-    v.deck = buildDeck(wordsOf(book.id), progressOf(book.id), v.filter, v.shuffled);
+    if (v.statusBefore) v.filter = { ...v.filter, status: v.statusBefore };
+    delete v.statusBefore;
   }
+  if (v.filter.status !== before) state.ui.quiz = null; // クイズの出題範囲も変わる
+  v.deck = buildDeck(wordsOf(book.id), progressOf(book.id), v.filter, v.shuffled);
   v.index = 0;
   state.ui.undo = null;
   saveView();
@@ -308,6 +318,7 @@ export function setFilter(patch) {
   const f = { ...v.filter, ...patch };
   if ('part' in patch && patch.part !== v.filter.part) f.chapter = null;
   if (f.part == null) f.chapter = null;
+  if ('status' in patch) delete v.statusBefore; // 自分で選び直した状態は、「最初から」でも変えない
   v.filter = f;
   v.deck = buildDeck(wordsOf(book.id), progressOf(book.id), f, v.shuffled);
   v.index = 0;
@@ -367,6 +378,7 @@ export function reviewNotYet(part = null) {
   if (!book) return;
   const v = bookView(book.id);
   v.filter = { part, chapter: null, status: 'not_yet' };
+  delete v.statusBefore;
   v.deck = buildDeck(wordsOf(book.id), progressOf(book.id), v.filter, v.shuffled);
   v.index = 0;
   state.ui.undo = null;
