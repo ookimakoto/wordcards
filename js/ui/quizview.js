@@ -12,6 +12,10 @@ import { emptyView, goImport, noBooksView } from './common.js';
 const el = {};
 /** @type {string|null} 表示中の問題（変わったら選択肢を作り直す） */
 let shownSig = null;
+/** 答えてから、選択肢の欄を押して次へ進めるようになるまでの時間（ms）。指が 2 回当たって、結果を見ないまま進まないように */
+const NEXT_GUARD_MS = 400;
+/** 答えた時刻（performance.now） */
+let answeredAt = 0;
 
 /** @param {HTMLElement} root */
 export function mountQuiz(root) {
@@ -26,7 +30,7 @@ export function mountQuiz(root) {
   el.qText = h('h2', {});
   el.review = h('p', { class: 'note', text: '「まだ」の単語がないので、覚えた単語から復習として出しています' });
   el.question = h('div', { class: 'question', tabindex: '-1' }, el.qChapter, el.qText);
-  el.choices = h('div', { class: 'stack', role: 'group', 'aria-label': '選択肢' });
+  el.choices = h('div', { class: 'stack choices', role: 'group', 'aria-label': '選択肢', onclick: onChoicesClick });
   el.result = h('p', { class: 'result', role: 'status' });
   el.next = h('button', { type: 'button', class: 'btn btn-primary btn-lg', onclick: goNext }, '次の問題へ');
   el.body = h('div', { class: 'stack' }, el.review, el.question, el.choices, el.result, el.next);
@@ -46,8 +50,26 @@ function goNext() {
   requestAnimationFrame(() => el.question.focus());
 }
 
+/**
+ * 選択肢の欄を押したとき。答える前は、押した選択肢で答える。
+ * 答えたあとは、欄のどこを押しても（選択肢のすきまも）次の問題へ。下の「次の問題へ」まで指を動かさなくていいように（2026-12-04 ユーザーの希望）
+ * @param {MouseEvent} e
+ */
+function onChoicesClick(e) {
+  const qz = store.state.ui.quiz;
+  if (!qz) return;
+  if (!qz.answered) {
+    const btn = e.target instanceof Element ? e.target.closest('.choice') : null;
+    if (btn instanceof HTMLElement) choose(Number(btn.dataset.i));
+    return;
+  }
+  if (performance.now() - answeredAt < NEXT_GUARD_MS) return;
+  goNext();
+}
+
 /** @param {number} i */
 function choose(i) {
+  answeredAt = performance.now();
   store.answer(i);
   requestAnimationFrame(() => el.next.focus());
 }
@@ -103,7 +125,7 @@ export function updateQuiz() {
     shownSig = sig;
     el.choices.replaceChildren(...qz.q.choices.map((key, i) => {
       const w = store.wordOf(book.id, key);
-      return h('button', { type: 'button', class: 'choice', dataset: { i: String(i) }, onclick: () => choose(i) },
+      return h('button', { type: 'button', class: 'choice', dataset: { i: String(i) } },
         h('span', { class: 'num', 'aria-hidden': 'true' }, String(i + 1)),
         h('span', { class: 'label' }, w?.term ?? '？'));
     }));
@@ -124,6 +146,7 @@ export function updateQuiz() {
     }
   });
   el.next.hidden = !a;
+  el.choices.classList.toggle('answered', !!a);
   if (!a) { el.result.textContent = ''; el.result.className = 'result'; return; }
   const msg = {
     'learned-now': '正解！ 『覚えた』にしました',

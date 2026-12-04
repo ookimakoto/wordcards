@@ -222,7 +222,8 @@ main:focus { outline: none; }
 .choice.wrong { background: var(--color-danger-soft); border-color: var(--color-danger); }
 .choice.wrong::after { content: "✕"; color: var(--color-danger); font-weight: 900; }
 .choice.dim { opacity: .55; }
-.choice[aria-disabled="true"] { cursor: default; }
+/* 答えたあとは、選択肢の欄のどこを押しても次の問題へ（pointer にすると、iPhone ですきまを押したときも click が届く） */
+.choices.answered, .choice[aria-disabled="true"] { cursor: pointer; }
 .choice[aria-disabled="true"]:hover { background: var(--color-surface); }
 .choice.correct[aria-disabled="true"]:hover { background: var(--color-success-soft); }
 .choice.wrong[aria-disabled="true"]:hover { background: var(--color-danger-soft); }
